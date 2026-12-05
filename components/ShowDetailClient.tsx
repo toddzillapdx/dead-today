@@ -4,6 +4,8 @@ import { Track } from '@/lib/types';
 import { TrackList } from '@/components/TrackList';
 import { StarRating } from '@/components/StarRating';
 import { useAudio } from '@/components/AudioProvider';
+import { SetlistView } from '@/components/SetlistView';
+import type { MatchedSet } from '@/lib/setlistMatch';
 import Link from 'next/link';
 
 interface ShowDetailClientProps {
@@ -14,6 +16,8 @@ interface ShowDetailClientProps {
   avgRating: number;
   era: string;
   tracks: Track[];
+  setlist: MatchedSet[] | null;
+  notes: string;
 }
 
 export function ShowDetailClient({
@@ -24,12 +28,14 @@ export function ShowDetailClient({
   avgRating,
   era,
   tracks,
+  setlist,
+  notes,
 }: ShowDetailClientProps) {
   const { playTracks } = useAudio();
 
   // The queue is only replaced when the user actually picks a track, so just
   // browsing a show page never interrupts whatever is already playing.
-  const handleTrackClick = (track: Track) => {
+  const playFrom = (index: number) => {
     const show = { identifier, venue, date, city };
     const queue = tracks.map((t) => ({
       url: t.streamUrl,
@@ -37,8 +43,11 @@ export function ShowDetailClient({
       trackId: t.filename,
       show,
     }));
-    playTracks(queue, tracks.findIndex((t) => t.filename === track.filename));
+    playTracks(queue, index);
   };
+
+  const handleTrackClick = (track: Track) =>
+    playFrom(tracks.findIndex((t) => t.filename === track.filename));
 
   return (
     <main className="min-h-screen bg-dt-black text-dt-bone px-6 py-10 max-w-3xl mx-auto pb-32">
@@ -81,6 +90,26 @@ export function ShowDetailClient({
           </div>
         </div>
       </header>
+
+      {/* Setlist (linked to tracks) or, if unparseable, the item's own notes */}
+      {setlist && tracks.length > 0 && (
+        <section className="mb-10">
+          <h2 className="text-2xl font-display font-bold uppercase mb-6">Setlist</h2>
+          <SetlistView
+            sets={setlist}
+            trackIds={tracks.map((t) => t.filename)}
+            onPlayTrack={playFrom}
+          />
+        </section>
+      )}
+      {!setlist && notes && (
+        <details className="mb-10 text-sm text-dt-text-muted">
+          <summary className="cursor-pointer text-dt-bone font-display uppercase tracking-wide">
+            About this recording
+          </summary>
+          <p className="mt-3 whitespace-pre-line">{notes}</p>
+        </details>
+      )}
 
       {/* Track List */}
       <section>

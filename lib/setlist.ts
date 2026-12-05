@@ -18,6 +18,32 @@ const SET_HEADER_PATTERNS: { re: RegExp; label: string }[] = [
   { re: /^\s*(?:e:|enc(?:ore)?)\b\s*:?/i, label: "ENCORE" },
 ];
 
+const ENTITIES: Record<string, string> = {
+  "&gt;": ">",
+  "&lt;": "<",
+  "&amp;": "&",
+  "&quot;": '"',
+  "&#39;": "'",
+  "&apos;": "'",
+  "&nbsp;": " ",
+};
+
+/**
+ * Archive descriptions are HTML fragments (<div>, <br />, <p>, &gt; for the
+ * segue arrow...). Convert to plain text with one line per block, decoding the
+ * handful of entities that matter. The result is only ever rendered as text.
+ */
+export function htmlToText(html: string | null | undefined): string {
+  if (!html) return "";
+  return html
+    .replace(/<\s*(script|style)\b[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
+    .replace(/<\s*br\s*\/?\s*>/gi, "\n")
+    .replace(/<\/\s*(p|div|li|h\d|tr)\s*>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(?:gt|lt|amp|quot|apos|nbsp|#39);/gi, (m) => ENTITIES[m.toLowerCase()] ?? m)
+    .replace(/\r/g, "\n");
+}
+
 // Split a run of songs on commas/newlines while respecting ">" segues.
 function parseSongs(block: string): SetlistSong[] {
   const cleaned = block
@@ -35,7 +61,11 @@ function parseSongs(block: string): SetlistSong[] {
     const chain = token.split(/>/).map((s) => s.trim()).filter(Boolean);
     chain.forEach((title, idx) => {
       const isLastInChain = idx === chain.length - 1;
-      const cleanTitle = title.replace(/\*+$/, "").replace(/\s*\(.*?\)\s*$/, "").trim();
+      const cleanTitle = title
+        .replace(/[-~=]+$/, "") // "A ->" arrows leave a trailing dash
+        .replace(/\*+$/, "")
+        .replace(/\s*\(.*?\)\s*$/, "")
+        .trim();
       if (!cleanTitle) return;
       songs.push({
         title: cleanTitle,
@@ -54,10 +84,8 @@ function parseSongs(block: string): SetlistSong[] {
 export function parseSetlist(description: string | null | undefined): SetlistSet[] | null {
   if (!description) return null;
 
-  // Normalize line breaks; many descriptions use literal "\n" or <br>.
-  const normalized = description
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/\r/g, "\n");
+  // Normalize: many descriptions are HTML (<br>, <div>, &gt;) or use literal "\n".
+  const normalized = htmlToText(description);
 
   const lines = normalized.split("\n").map((l) => l.trim());
 

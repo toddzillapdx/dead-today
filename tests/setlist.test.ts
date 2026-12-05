@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseSetlist, extractSetlistRaw } from "../lib/setlist";
+import { parseSetlist, extractSetlistRaw, htmlToText } from "../lib/setlist";
 
 describe("parseSetlist", () => {
   it("returns null for empty / missing / header-less text", () => {
@@ -35,5 +35,30 @@ describe("extractSetlistRaw", () => {
   });
   it("is null when unparseable", () => {
     expect(extractSetlistRaw("no setlist here")).toBeNull();
+  });
+});
+
+describe("real-world Archive HTML", () => {
+  const html =
+    "<div>Set 1:<br />Jack Straw &gt; Sugaree, Me &amp; My Uncle<br />Set 2:<br />Scarlet Begonias -&gt; Fire on the Mountain</div><p>Encore: Brokedown Palace</p>";
+
+  it("decodes entities, strips tags, and keeps every set", () => {
+    const sets = parseSetlist(html)!;
+    expect(sets.map((s) => s.label)).toEqual(["SET 1", "SET 2", "ENCORE"]);
+    expect(sets[0].songs.map((s) => s.title)).toEqual(["Jack Straw", "Sugaree", "Me & My Uncle"]);
+    expect(sets[0].songs[0].segueIntoNext).toBe(true);
+    expect(sets[1].songs.map((s) => s.title)).toEqual(["Scarlet Begonias", "Fire on the Mountain"]);
+    expect(sets[1].songs[0].segueIntoNext).toBe(true);
+    expect(sets[2].songs.map((s) => s.title)).toEqual(["Brokedown Palace"]);
+  });
+});
+
+describe("htmlToText", () => {
+  it("handles empty input and plain text", () => {
+    expect(htmlToText(null)).toBe("");
+    expect(htmlToText("plain")).toBe("plain");
+  });
+  it("never leaves markup behind", () => {
+    expect(htmlToText("<b>hi</b> <script>alert(1)</script>")).toBe("hi ");
   });
 });
