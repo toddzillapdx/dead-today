@@ -1,7 +1,7 @@
 import { notFound } from 'next/navigation';
 import { ShowDetailClient } from '@/components/ShowDetailClient';
 import { ArchiveUnavailablePage } from '@/components/ArchiveUnavailablePage';
-import { metadataUrl, normalizeTracks, averageRating, fetchArchive } from '@/lib/archive';
+import { metadataUrl, normalizeTracks, averageRating, fetchArchive, isValidIdentifier } from '@/lib/archive';
 import { deriveEra } from '@/lib/era';
 import { htmlToText } from '@/lib/setlist';
 
@@ -51,6 +51,7 @@ interface ShowParams {
 
 export default async function ShowDetailPage({ params }: ShowParams) {
   const { identifier } = await params;
+  if (!isValidIdentifier(identifier)) notFound();
   const showData = await fetchShowMetadata(identifier);
 
   if (showData.status === 'not_found') {

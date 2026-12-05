@@ -5,6 +5,7 @@ import { ShowGroup } from "@/lib/groupShows";
 import { SourceBadge } from "./SourceBadge";
 import { StarRating } from "./StarRating";
 import Link from "next/link";
+import { FavoriteButton } from "./FavoriteButton";
 
 interface ShowGroupCardProps {
   group: ShowGroup;
@@ -16,8 +17,17 @@ export function ShowGroupCard({ group, featured = false }: ShowGroupCardProps) {
   const best = group.recordings[0];
   const hasMultiple = group.recordings.length > 1;
 
+  const favInput = (show: typeof best) => ({
+    identifier: show.identifier,
+    date: show.date,
+    venue: show.venue,
+    city: show.city,
+  });
+
   if (!hasMultiple) {
     return (
+      <div className="relative">
+      <FavoriteButton show={favInput(best)} className="absolute top-2 right-2 z-10" />
       <Link href={`/show/${best.identifier}`}>
         <div
           className={`
@@ -60,6 +70,7 @@ export function ShowGroupCard({ group, featured = false }: ShowGroupCardProps) {
           </div>
         </div>
       </Link>
+      </div>
     );
   }
 
@@ -98,6 +109,7 @@ export function ShowGroupCard({ group, featured = false }: ShowGroupCardProps) {
             <span className="transition-transform duration-200" style={{ transform: expanded ? "rotate(180deg)" : "rotate(0deg)" }}>
               ▾
             </span>
+            <FavoriteButton show={favInput(best)} />
           </div>
         </div>
         <div className="flex items-center justify-between">
@@ -126,6 +138,7 @@ export function ShowGroupCard({ group, featured = false }: ShowGroupCardProps) {
                       {show.title}
                     </span>
                   </div>
+                  <FavoriteButton show={favInput(show)} />
                 </div>
                 <div className="flex items-center gap-dt-3 text-xs text-dt-text-muted">
                   <div className="flex items-center gap-dt-1">

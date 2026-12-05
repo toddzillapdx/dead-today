@@ -1,13 +1,14 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { Show } from "@/lib/types";
 import { ShowGroupCard } from "@/components/ShowGroupCard";
 import { SkeletonCard } from "@/components/SkeletonCard";
 import { ToddsFavorites } from "@/components/ToddsFavorites";
 import { groupShowsByDate, ShowGroup } from "@/lib/groupShows";
 import { cache } from "@/lib/cache";
-import { useAudio } from "@/components/AudioProvider";
+import { FavoritesLink } from "@/components/FavoritesLink";
+import { useQueuePlayer } from "@/components/useQueuePlayer";
 import { loadGroupTracks, orderGroups, isPlayOrder, PLAY_ORDERS, PlayOrder } from "@/lib/dayQueue";
 
 function monthDayToday(): string {
@@ -42,9 +43,7 @@ export function TodayPage() {
   const [monthDay, setMonthDay] = useState<string | null>(null);
   const [shows, setShows] = useState<Show[]>([]);
   const [loading, setLoading] = useState(true);
-  const { playTracks, appendTracks } = useAudio();
-  const [playState, setPlayState] = useState<"idle" | "loading" | "playing" | "error">("idle");
-  const playRunRef = useRef(0);
+  const { state: playState, play: playQueue } = useQueuePlayer();
   const [playOrder, setPlayOrder] = useState<PlayOrder>("chronological");
 
   // Remember the listener's preferred order between visits.
@@ -113,23 +112,8 @@ export function TodayPage() {
 
   // "Play this day": best recording of each show, oldest to newest. The first
   // show starts as soon as its tracks load; the rest are queued behind it.
-  const handlePlayDay = async () => {
-    const run = ++playRunRef.current;
-    setPlayState("loading");
-    let token: number | null = null;
-    for (const group of orderGroups(groups, playOrder)) {
-      const tracks = await loadGroupTracks(group);
-      if (run !== playRunRef.current) return; // superseded by another tap
-      if (tracks.length === 0) continue;
-      if (token === null) {
-        token = playTracks(tracks, 0);
-        setPlayState("playing");
-      } else {
-        appendTracks(tracks, token);
-      }
-    }
-    if (token === null) setPlayState("error");
-  };
+  const handlePlayDay = () =>
+    playQueue(orderGroups(groups, playOrder).map((group) => () => loadGroupTracks(group)));
 
   const featuredGroup = groups[0];
   const otherGroups = groups.slice(1);
@@ -138,7 +122,10 @@ export function TodayPage() {
     <div className="space-y-dt-6">
       {/* Header */}
       <div>
-        <h2 className="font-display font-bold text-3xl mb-dt-2">On This Day</h2>
+        <div className="flex items-center justify-between gap-dt-3 mb-dt-2">
+          <h2 className="font-display font-bold text-3xl">On This Day</h2>
+          <FavoritesLink />
+        </div>
         <p className="text-dt-text-muted text-sm">
           Dead history for {monthDay ? formatDateDisplay(monthDay) : ""}
           {!loading && groups.length > 0 && (

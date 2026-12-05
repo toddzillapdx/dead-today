@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { ShowCard } from "@/components/ShowCard";
+import { FavoriteButton } from "@/components/FavoriteButton";
 import { getToddsFavorites } from "@/lib/toddsFavorites";
 
 export function ToddsFavorites() {
@@ -19,9 +20,15 @@ export function ToddsFavorites() {
       </div>
       <div className="space-y-dt-3">
         {favorites.map((show) => (
-          <Link key={show.identifier} href={`/show/${show.identifier}`}>
-            <ShowCard show={show} />
-          </Link>
+          <div key={show.identifier} className="relative">
+            <FavoriteButton
+              show={{ identifier: show.identifier, date: show.date, venue: show.venue, city: show.city }}
+              className="absolute top-2 right-2 z-10"
+            />
+            <Link href={`/show/${show.identifier}`}>
+              <ShowCard show={show} />
+            </Link>
+          </div>
         ))}
       </div>
     </div>

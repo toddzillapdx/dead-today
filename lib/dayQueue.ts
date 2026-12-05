@@ -76,25 +76,36 @@ export function orderGroups(
   return copy;
 }
 
+export interface PlayableShow {
+  identifier: string;
+  venue: string;
+  date: string;
+  city: string;
+}
+
+/** Player-ready tracks for one recording, or [] if it can't be loaded. */
+export async function loadShowTracks(show: PlayableShow): Promise<PlayerTrack[]> {
+  try {
+    const tracks = await fetchTracks(show.identifier);
+    return toPlayerTracks(tracks, {
+      identifier: show.identifier,
+      venue: show.venue,
+      date: show.date,
+      city: show.city,
+    });
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Tracks for one show date: tries the best recording first, falling back to the
  * next-best if it has no playable MP3s or fails to load. Returns [] if none work.
  */
 export async function loadGroupTracks(group: ShowGroup): Promise<PlayerTrack[]> {
   for (const rec of group.recordings.slice(0, MAX_RECORDINGS_TRIED)) {
-    try {
-      const tracks = await fetchTracks(rec.identifier);
-      if (tracks.length > 0) {
-        return toPlayerTracks(tracks, {
-          identifier: rec.identifier,
-          venue: rec.venue,
-          date: rec.date,
-          city: rec.city,
-        });
-      }
-    } catch {
-      // try the next recording
-    }
+    const tracks = await loadShowTracks(rec);
+    if (tracks.length > 0) return tracks;
   }
   return [];
 }

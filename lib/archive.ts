@@ -183,6 +183,14 @@ export function normalizeTracks(identifier: string, files: RawFile[]): Track[] {
     .sort((a, b) => a.disc - b.disc || a.trackNumber - b.trackNumber);
 }
 
+// Archive item identifiers are letters, digits, "_", "-" and ".". Validate
+// before putting one into an upstream URL so a crafted value (e.g. "..%2F")
+// can't redirect the request to another Archive endpoint.
+const IDENTIFIER_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+export function isValidIdentifier(id: unknown): id is string {
+  return typeof id === "string" && IDENTIFIER_RE.test(id);
+}
+
 // ---- URL builders for the proxy routes ----
 // GD touring years. Archive's `date` is a Solr date type — the wildcard-year
 // syntax `date:[*-MM-DD TO *-MM-DD]` from the spec is INVALID and rejected by

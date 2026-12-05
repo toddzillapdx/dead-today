@@ -4,6 +4,7 @@ import { Track } from '@/lib/types';
 import { TrackList } from '@/components/TrackList';
 import { StarRating } from '@/components/StarRating';
 import { useAudio } from '@/components/AudioProvider';
+import { FavoriteButton } from '@/components/FavoriteButton';
 import Link from 'next/link';
 
 interface ShowDetailClientProps {
@@ -71,6 +72,7 @@ export function ShowDetailClient({
                 {date}
               </h1>
               {avgRating > 0 && <StarRating rating={avgRating} size="md" />}
+              <FavoriteButton show={{ identifier, date, venue, city }} />
             </div>
             <p className="text-dt-text-subtle text-lg mb-2">
               {venue}

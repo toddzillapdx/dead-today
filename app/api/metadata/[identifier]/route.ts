@@ -3,7 +3,7 @@
 // Returns: normalized Track[] (MP3-only, sorted disc+track).
 
 import { NextRequest, NextResponse } from "next/server";
-import { metadataUrl, normalizeTracks, fetchArchive } from "@/lib/archive";
+import { metadataUrl, normalizeTracks, fetchArchive, isValidIdentifier } from "@/lib/archive";
 
 export const dynamic = "force-dynamic";
 
@@ -12,8 +12,8 @@ export async function GET(
   { params }: { params: Promise<{ identifier: string }> },
 ) {
   const { identifier } = await params;
-  if (!identifier) {
-    return NextResponse.json({ error: "Missing identifier" }, { status: 400 });
+  if (!isValidIdentifier(identifier)) {
+    return NextResponse.json({ error: "Invalid identifier" }, { status: 400 });
   }
 
   try {
