@@ -67,12 +67,6 @@ export function ShowCard({ show, featured = false, onClick }: ShowCardProps) {
           </span>
         </div>
 
-        {/* Setlist indicator */}
-        {show.setlistRaw && (
-          <div className="text-dt-text-subtle text-xs mt-dt-2 font-mono">
-            ✓ Setlist
-          </div>
-        )}
       </div>
     </div>
   );

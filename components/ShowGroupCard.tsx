@@ -57,11 +57,6 @@ export function ShowGroupCard({ group, featured = false }: ShowGroupCardProps) {
                 {best.numReviews} {best.numReviews === 1 ? "review" : "reviews"}
               </span>
             </div>
-            {best.setlistRaw && (
-              <div className="text-dt-text-subtle text-xs mt-dt-2 font-mono">
-                ✓ Setlist
-              </div>
-            )}
           </div>
         </div>
       </Link>
@@ -138,9 +133,6 @@ export function ShowGroupCard({ group, featured = false }: ShowGroupCardProps) {
                     <span>{show.numReviews} reviews</span>
                   </div>
                   <span>{show.downloads.toLocaleString()} downloads</span>
-                  {show.setlistRaw && (
-                    <span className="font-mono">✓ Setlist</span>
-                  )}
                 </div>
               </div>
             </Link>

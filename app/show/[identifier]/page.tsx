@@ -3,8 +3,7 @@ import { ShowDetailClient } from '@/components/ShowDetailClient';
 import { ArchiveUnavailablePage } from '@/components/ArchiveUnavailablePage';
 import { metadataUrl, normalizeTracks, averageRating, fetchArchive } from '@/lib/archive';
 import { deriveEra } from '@/lib/era';
-import { parseSetlist, htmlToText } from '@/lib/setlist';
-import { matchSetlistToTracks } from '@/lib/setlistMatch';
+import { htmlToText } from '@/lib/setlist';
 
 interface ArchiveMetadata {
   identifier?: string;
@@ -69,14 +68,14 @@ export default async function ShowDetailPage({ params }: ShowParams) {
   const isoDate = dateStr.slice(0, 10); // Handle "1977-05-08T..." format
   const year = parseInt(isoDate.slice(0, 4), 10) || 0;
   
-  // Setlist: parse the item description and link songs to tracks. If it can't
-  // be parsed we fall back to showing the description text as plain notes.
+  // The item's own description (taper notes, source/lineage, often which sets
+  // the tape covers). Archive descriptions are community-written and
+  // inconsistent, so we show them as plain text rather than trying to
+  // interpret them; the track list (from the audio files) is the source of truth.
   const rawDescription = Array.isArray(metadata.description)
     ? metadata.description.join('\n')
     : metadata.description ?? '';
-  const parsed = parseSetlist(rawDescription);
-  const setlist = parsed ? matchSetlistToTracks(parsed, tracks) : null;
-  const notes = parsed ? '' : htmlToText(rawDescription).trim().slice(0, 2000);
+  const notes = htmlToText(rawDescription).trim().slice(0, 2000);
 
   const show = {
     identifier: metadata.identifier || identifier,
@@ -97,7 +96,6 @@ export default async function ShowDetailPage({ params }: ShowParams) {
       avgRating={show.avgRating}
       era={show.era}
       tracks={tracks || []}
-      setlist={setlist}
       notes={notes}
     />
   );

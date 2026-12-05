@@ -16,6 +16,7 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
     return `${mins}:${secs.toString().padStart(2, '0')}`;
   };
 
+  const hasTrack = !!currentTrackTitle;
   const remainingTime = duration - currentTime;
 
   return (
@@ -34,10 +35,11 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
         </button>
         <button
           onClick={togglePlay}
-          className="w-10 h-10 rounded-full bg-dt-red text-dt-black flex items-center justify-center hover:opacity-90 transition"
-          aria-label={isPlaying ? 'Pause' : 'Play'}
+          disabled={!hasTrack}
+          className="w-10 h-10 rounded-full bg-dt-red text-dt-black flex items-center justify-center hover:opacity-90 transition disabled:opacity-40"
+          aria-label={isPlaying && hasTrack ? 'Pause' : 'Play'}
         >
-          {isPlaying ? (
+          {isPlaying && hasTrack ? (
             <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">
               <path d="M6 4h4v16H6V4zm8 0h4v16h-4V4z" />
             </svg>

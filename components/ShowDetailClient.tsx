@@ -4,8 +4,6 @@ import { Track } from '@/lib/types';
 import { TrackList } from '@/components/TrackList';
 import { StarRating } from '@/components/StarRating';
 import { useAudio } from '@/components/AudioProvider';
-import { SetlistView } from '@/components/SetlistView';
-import type { MatchedSet } from '@/lib/setlistMatch';
 import Link from 'next/link';
 
 interface ShowDetailClientProps {
@@ -16,7 +14,6 @@ interface ShowDetailClientProps {
   avgRating: number;
   era: string;
   tracks: Track[];
-  setlist: MatchedSet[] | null;
   notes: string;
 }
 
@@ -28,7 +25,6 @@ export function ShowDetailClient({
   avgRating,
   era,
   tracks,
-  setlist,
   notes,
 }: ShowDetailClientProps) {
   const { playTracks } = useAudio();
@@ -91,18 +87,8 @@ export function ShowDetailClient({
         </div>
       </header>
 
-      {/* Setlist (linked to tracks) or, if unparseable, the item's own notes */}
-      {setlist && tracks.length > 0 && (
-        <section className="mb-10">
-          <h2 className="text-2xl font-display font-bold uppercase mb-6">Setlist</h2>
-          <SetlistView
-            sets={setlist}
-            trackIds={tracks.map((t) => t.filename)}
-            onPlayTrack={playFrom}
-          />
-        </section>
-      )}
-      {!setlist && notes && (
+      {/* The recording's own notes, shown as-is (community-written, may be incomplete) */}
+      {notes && (
         <details className="mb-10 text-sm text-dt-text-muted">
           <summary className="cursor-pointer text-dt-bone font-display uppercase tracking-wide">
             About this recording

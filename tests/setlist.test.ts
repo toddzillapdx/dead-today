@@ -53,6 +53,14 @@ describe("real-world Archive HTML", () => {
   });
 });
 
+describe("encore headers", () => {
+  it('recognises the short "E:" form (and does not treat song titles starting with E as headers)', () => {
+    const sets = parseSetlist("Set 1: Jack Straw\nE: The Weight\nEyes of the World")!;
+    expect(sets.map((s) => s.label)).toEqual(["SET 1", "ENCORE"]);
+    expect(sets[1].songs.map((s) => s.title)).toEqual(["The Weight", "Eyes of the World"]);
+  });
+});
+
 describe("htmlToText", () => {
   it("handles empty input and plain text", () => {
     expect(htmlToText(null)).toBe("");

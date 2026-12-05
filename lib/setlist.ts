@@ -15,7 +15,7 @@ const SET_HEADER_PATTERNS: { re: RegExp; label: string }[] = [
   { re: /^\s*set\s*(?:one|1|i)\b\s*:?/i, label: "SET 1" },
   { re: /^\s*set\s*(?:two|2|ii)\b\s*:?/i, label: "SET 2" },
   { re: /^\s*set\s*(?:three|3|iii)\b\s*:?/i, label: "SET 3" },
-  { re: /^\s*(?:e:|enc(?:ore)?)\b\s*:?/i, label: "ENCORE" },
+  { re: /^\s*(?:e\s*:|enc(?:ore)?\b\s*:?)/i, label: "ENCORE" },
 ];
 
 const ENTITIES: Record<string, string> = {
