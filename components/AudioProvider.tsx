@@ -53,7 +53,16 @@ const PRELOAD_LEAD_SECS = 60;
 // Tiny silent WAV used once to "unlock" the standby player inside a user
 // gesture (iOS only lets elements that were played from a tap play later).
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
-const ARTWORK_URL = 'https://www.toddames.com/dead-today/tape-spines.jpg';
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
+
+// Absolute artwork URLs on the host the listener is actually using (so they
+// always resolve, whichever domain serves the app), with their true sizes.
+function artworkList(): MediaImage[] {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return [
+    { src: `${origin}${BASE_PATH}/tape-spines.jpg`, sizes: '456x438', type: 'image/jpeg' },
+  ];
+}
 
 // The second-player preload is only used on desktop browsers. Phones and
 // tablets restrict starting a second audio element without a tap (and handle
@@ -77,7 +86,7 @@ function updateMediaSession(title: string, show: ShowInfo | undefined, audio: HT
     artist: show?.venue || 'Grateful Dead',
     album: show?.city && show?.date ? `${show.city}, ${show.date}` : show?.date || 'Dead Today',
     // Absolute URL so CarPlay can resolve the image
-    artwork: [{ src: ARTWORK_URL, sizes: '512x512', type: 'image/jpeg' }],
+    artwork: artworkList(),
   });
   navigator.mediaSession.playbackState = 'playing';
 

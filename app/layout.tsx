@@ -27,6 +27,9 @@ const inter = localFont({
   display: "swap",
 });
 
+// Metadata icon/manifest URLs are plain strings, so Next doesn't add the basePath.
+const BASE = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
+
 export const metadata: Metadata = {
   title: "Dead Today",
   description:
@@ -56,14 +59,14 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: '/favicon.ico', sizes: '32x32' },
-      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: `${BASE}/favicon.ico`, sizes: '32x32' },
+      { url: `${BASE}/favicon.svg`, type: 'image/svg+xml' },
     ],
     apple: [
-      { url: '/apple-touch-icon.png', sizes: '180x180' },
+      { url: `${BASE}/apple-touch-icon.png`, sizes: '180x180' },
     ],
   },
-  manifest: '/manifest.json',
+  manifest: `${BASE}/manifest.json`,
 };
 
 export default function RootLayout({
