@@ -6,6 +6,7 @@ import type { Track as PlayerTrack } from "@/components/AudioProvider";
 import type { Track } from "./types";
 import type { ShowGroup } from "./groupShows";
 import { cache } from "./cache";
+import { recordingScore } from "./recordingScore";
 
 const MAX_RECORDINGS_TRIED = 3;
 
@@ -37,9 +38,42 @@ export function toPlayerTracks(
   }));
 }
 
-/** Oldest show first. */
-export function orderGroupsChronologically(groups: ShowGroup[]): ShowGroup[] {
-  return [...groups].sort((a, b) => a.date.localeCompare(b.date));
+export type PlayOrder = "chronological" | "best" | "shuffle";
+
+export const PLAY_ORDERS: { value: PlayOrder; label: string }[] = [
+  { value: "chronological", label: "Oldest first" },
+  { value: "best", label: "Top rated" },
+  { value: "shuffle", label: "Shuffle" },
+];
+
+export function isPlayOrder(v: unknown): v is PlayOrder {
+  return PLAY_ORDERS.some((o) => o.value === v);
+}
+
+/**
+ * Order show dates for playback:
+ *  - chronological: oldest to newest
+ *  - best: highest-scoring recording first
+ *  - shuffle: random (Fisher-Yates; `random` is injectable for tests)
+ */
+export function orderGroups(
+  groups: ShowGroup[],
+  order: PlayOrder,
+  random: () => number = Math.random,
+): ShowGroup[] {
+  const copy = [...groups];
+  if (order === "chronological") {
+    return copy.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  if (order === "best") {
+    const score = (g: ShowGroup) => (g.recordings[0] ? recordingScore(g.recordings[0]) : 0);
+    return copy.sort((a, b) => score(b) - score(a) || a.date.localeCompare(b.date));
+  }
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
 }
 
 /**

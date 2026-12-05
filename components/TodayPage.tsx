@@ -8,7 +8,7 @@ import { ToddsFavorites } from "@/components/ToddsFavorites";
 import { groupShowsByDate, ShowGroup } from "@/lib/groupShows";
 import { cache } from "@/lib/cache";
 import { useAudio } from "@/components/AudioProvider";
-import { loadGroupTracks, orderGroupsChronologically } from "@/lib/dayQueue";
+import { loadGroupTracks, orderGroups, isPlayOrder, PLAY_ORDERS, PlayOrder } from "@/lib/dayQueue";
 
 function monthDayToday(): string {
   const d = new Date();
@@ -45,6 +45,26 @@ export function TodayPage() {
   const { playTracks, appendTracks } = useAudio();
   const [playState, setPlayState] = useState<"idle" | "loading" | "playing" | "error">("idle");
   const playRunRef = useRef(0);
+  const [playOrder, setPlayOrder] = useState<PlayOrder>("chronological");
+
+  // Remember the listener's preferred order between visits.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("dt_play_order");
+      if (isPlayOrder(saved)) setPlayOrder(saved);
+    } catch {
+      // localStorage unavailable (private mode) — keep the default
+    }
+  }, []);
+
+  const choosePlayOrder = (order: PlayOrder) => {
+    setPlayOrder(order);
+    try {
+      localStorage.setItem("dt_play_order", order);
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     setMonthDay(monthDayToday());
@@ -97,7 +117,7 @@ export function TodayPage() {
     const run = ++playRunRef.current;
     setPlayState("loading");
     let token: number | null = null;
-    for (const group of orderGroupsChronologically(groups)) {
+    for (const group of orderGroups(groups, playOrder)) {
       const tracks = await loadGroupTracks(group);
       if (run !== playRunRef.current) return; // superseded by another tap
       if (tracks.length === 0) continue;
@@ -141,10 +161,32 @@ export function TodayPage() {
                   ? "Restart this day"
                   : "Play this day"}
             </button>
+            <div
+              role="radiogroup"
+              aria-label="Play order"
+              className="inline-flex mt-dt-3 rounded-dt-lg border border-dt overflow-hidden text-xs"
+              style={{ borderColor: "rgba(255,255,255,0.15)" }}
+            >
+              {PLAY_ORDERS.map((o) => (
+                <button
+                  key={o.value}
+                  role="radio"
+                  aria-checked={playOrder === o.value}
+                  onClick={() => choosePlayOrder(o.value)}
+                  className={`px-dt-3 py-dt-2 transition-colors ${
+                    playOrder === o.value
+                      ? "bg-dt-bone text-dt-black font-semibold"
+                      : "text-dt-text-muted hover:bg-dt-raised"
+                  }`}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>
             <p className="text-dt-text-subtle text-xs mt-dt-2">
               {playState === "error"
                 ? "Couldn't load any recordings right now. Try again in a moment."
-                : "The best recording of each show, oldest to newest."}
+                : "Plays the best recording of each show."}
             </p>
           </div>
         )}
