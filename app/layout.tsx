@@ -1,20 +1,28 @@
 import type { Metadata } from "next";
-import { Barlow_Condensed, Inter } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { AudioProvider } from "@/components/AudioProvider";
 import { PlayerContainer } from "@/components/PlayerContainer";
 
 // Display + UI typefaces (Design System v0.2 §3.1).
-const barlow = Barlow_Condensed({
-  subsets: ["latin"],
-  weight: ["400", "600", "700"],
+// Self-hosted (Fontsource woff2, latin subset; licenses alongside in app/fonts)
+// so builds never depend on fetching from Google Fonts.
+const barlow = localFont({
+  src: [
+    { path: "./fonts/barlow-condensed-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/barlow-condensed-latin-600-normal.woff2", weight: "600", style: "normal" },
+    { path: "./fonts/barlow-condensed-latin-700-normal.woff2", weight: "700", style: "normal" },
+  ],
   variable: "--font-display",
   display: "swap",
 });
 
-const inter = Inter({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
+const inter = localFont({
+  src: [
+    { path: "./fonts/inter-latin-400-normal.woff2", weight: "400", style: "normal" },
+    { path: "./fonts/inter-latin-500-normal.woff2", weight: "500", style: "normal" },
+    { path: "./fonts/inter-latin-600-normal.woff2", weight: "600", style: "normal" },
+  ],
   variable: "--font-ui",
   display: "swap",
 });
