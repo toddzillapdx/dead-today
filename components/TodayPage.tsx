@@ -58,7 +58,8 @@ export function TodayPage() {
           return;
         }
 
-        const res = await fetch(`/api/shows?monthDay=${encodeURIComponent(monthDay)}`);
+        const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
+        const res = await fetch(`${base}/api/shows?monthDay=${encodeURIComponent(monthDay)}`);
         if (!res.ok) {
           // 404 = no shows on this date; 503 = Archive.org unreachable.
           // Both fall back to Todd's Favorites below.

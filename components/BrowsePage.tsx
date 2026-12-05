@@ -41,7 +41,7 @@ export function BrowsePage() {
         else if (era) params.set("era", era);
         if (offset > 0) params.set("start", String(offset));
 
-        const res = await fetch(`/api/shows?${params.toString()}`);
+        const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/api/shows?${params.toString()}`);
 
         if (res.status === 503) {
           setArchiveDown(true);
