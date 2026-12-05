@@ -55,6 +55,17 @@ const PRELOAD_LEAD_SECS = 60;
 const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const ARTWORK_URL = 'https://www.toddames.com/dead-today/tape-spines.jpg';
 
+// The second-player preload is only used on desktop browsers. Phones and
+// tablets restrict starting a second audio element without a tap (and handle
+// background/lock-screen playback differently), and a failure there leaves the
+// listener in silence, so they keep the original single-player behavior.
+function canPreload(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const mobileUA = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent);
+  const iPadOS = navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+  return !(mobileUA || iPadOS);
+}
+
 // Update MediaSession metadata (CarPlay, lock screen, etc.).
 function updateMediaSession(title: string, show: ShowInfo | undefined, audio: HTMLAudioElement | null) {
   if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
@@ -99,6 +110,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const activeRef = useRef(0);
   const standbyReadyRef = useRef<{ index: number; url: string } | null>(null);
   const unlockedRef = useRef(false);
+  const preloadEnabledRef = useRef(false);
   const playlistRef = useRef<Track[]>([]);
   const indexRef = useRef(-1);
   const queueTokenRef = useRef(0);
@@ -146,7 +158,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     const nextIndex = indexRef.current + 1;
     const track = playlistRef.current[nextIndex];
     const standby = getStandby();
-    if (!track || !standby) return;
+    if (!preloadEnabledRef.current || !track || !standby) return;
     const ready = standbyReadyRef.current;
     if (ready && ready.index === nextIndex && ready.url === track.url) return;
     standby.preload = 'auto';
@@ -237,7 +249,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     // We're inside a user gesture: unlock the standby element for later
     // hand-offs (browsers only let elements that were played from a tap play
     // again without one).
-    if (!unlockedRef.current) {
+    if (preloadEnabledRef.current && !unlockedRef.current) {
       unlockedRef.current = true;
       const standby = getStandby();
       if (standby) {
@@ -292,6 +304,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     const audios = [makeAudio(), makeAudio()];
     audiosRef.current = audios;
     activeRef.current = 0;
+    preloadEnabledRef.current = canPreload();
 
     const advance = () => {
       const next = indexRef.current + 1;
