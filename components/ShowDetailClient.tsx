@@ -1,6 +1,5 @@
 'use client';
 
-import { useEffect } from 'react';
 import { Track } from '@/lib/types';
 import { TrackList } from '@/components/TrackList';
 import { StarRating } from '@/components/StarRating';
@@ -26,25 +25,19 @@ export function ShowDetailClient({
   era,
   tracks,
 }: ShowDetailClientProps) {
-  const { loadTrack, setPlaylist } = useAudio();
+  const { playTracks } = useAudio();
 
-  // Register the full playlist when tracks load
-  useEffect(() => {
-    if (tracks && tracks.length > 0) {
-      setPlaylist(tracks.map(t => ({
-        url: t.streamUrl,
-        title: t.title,
-        trackId: t.filename,
-      })), 0, identifier, {
-        venue: venue,
-        date: date,
-        city: city
-      });
-    }
-  }, [tracks, setPlaylist, identifier, venue, date, city]);
-
+  // The queue is only replaced when the user actually picks a track, so just
+  // browsing a show page never interrupts whatever is already playing.
   const handleTrackClick = (track: Track) => {
-    loadTrack(track.streamUrl, track.title, track.filename);
+    const show = { identifier, venue, date, city };
+    const queue = tracks.map((t) => ({
+      url: t.streamUrl,
+      title: t.title,
+      trackId: t.filename,
+      show,
+    }));
+    playTracks(queue, tracks.findIndex((t) => t.filename === track.filename));
   };
 
   return (

@@ -7,7 +7,7 @@ interface MiniPlayerProps {
 }
 
 export function MiniPlayer({ onExpand }: MiniPlayerProps) {
-  const { isPlaying, currentTime, duration, currentTrackTitle, togglePlay, seek, skipNext, skipPrevious, hasNext, hasPrevious } = useAudio();
+  const { isPlaying, currentTime, duration, currentTrackTitle, showDate, showVenue, togglePlay, seek, skipNext, skipPrevious, hasNext, hasPrevious } = useAudio();
 
   const formatTime = (seconds: number) => {
     if (!isFinite(seconds)) return '0:00';
@@ -64,7 +64,8 @@ export function MiniPlayer({ onExpand }: MiniPlayerProps) {
         <p className="text-dt-bone text-sm font-medium truncate">
           {currentTrackTitle || 'No track loaded'}
         </p>
-        <p className="text-dt-text-subtle text-xs">
+        <p className="text-dt-text-subtle text-xs truncate">
+          {showDate && `${showDate} · ${showVenue} · `}
           {formatTime(currentTime)} / {formatTime(duration)}
         </p>
       </div>

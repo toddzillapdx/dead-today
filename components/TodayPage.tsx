@@ -1,12 +1,14 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Show } from "@/lib/types";
 import { ShowGroupCard } from "@/components/ShowGroupCard";
 import { SkeletonCard } from "@/components/SkeletonCard";
 import { ToddsFavorites } from "@/components/ToddsFavorites";
 import { groupShowsByDate, ShowGroup } from "@/lib/groupShows";
 import { cache } from "@/lib/cache";
+import { useAudio } from "@/components/AudioProvider";
+import { loadGroupTracks, orderGroupsChronologically } from "@/lib/dayQueue";
 
 function monthDayToday(): string {
   const d = new Date();
@@ -40,6 +42,9 @@ export function TodayPage() {
   const [monthDay, setMonthDay] = useState<string | null>(null);
   const [shows, setShows] = useState<Show[]>([]);
   const [loading, setLoading] = useState(true);
+  const { playTracks, appendTracks } = useAudio();
+  const [playState, setPlayState] = useState<"idle" | "loading" | "playing" | "error">("idle");
+  const playRunRef = useRef(0);
 
   useEffect(() => {
     setMonthDay(monthDayToday());
@@ -85,6 +90,27 @@ export function TodayPage() {
   }, [monthDay]);
 
   const groups = groupShowsByDate(shows);
+
+  // "Play this day": best recording of each show, oldest to newest. The first
+  // show starts as soon as its tracks load; the rest are queued behind it.
+  const handlePlayDay = async () => {
+    const run = ++playRunRef.current;
+    setPlayState("loading");
+    let token: number | null = null;
+    for (const group of orderGroupsChronologically(groups)) {
+      const tracks = await loadGroupTracks(group);
+      if (run !== playRunRef.current) return; // superseded by another tap
+      if (tracks.length === 0) continue;
+      if (token === null) {
+        token = playTracks(tracks, 0);
+        setPlayState("playing");
+      } else {
+        appendTracks(tracks, token);
+      }
+    }
+    if (token === null) setPlayState("error");
+  };
+
   const featuredGroup = groups[0];
   const otherGroups = groups.slice(1);
 
@@ -99,6 +125,29 @@ export function TodayPage() {
             <span className="ml-dt-2">· {groups.length} {groups.length === 1 ? "show" : "shows"}</span>
           )}
         </p>
+        {!loading && groups.length > 0 && (
+          <div className="mt-dt-4">
+            <button
+              onClick={handlePlayDay}
+              disabled={playState === "loading"}
+              className="inline-flex items-center gap-dt-2 rounded-dt-lg bg-dt-red text-dt-black font-display font-bold uppercase tracking-wide px-dt-4 py-dt-3 hover:opacity-90 disabled:opacity-60 transition"
+            >
+              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+              {playState === "loading"
+                ? "Loading…"
+                : playState === "playing"
+                  ? "Restart this day"
+                  : "Play this day"}
+            </button>
+            <p className="text-dt-text-subtle text-xs mt-dt-2">
+              {playState === "error"
+                ? "Couldn't load any recordings right now. Try again in a moment."
+                : "The best recording of each show, oldest to newest."}
+            </p>
+          </div>
+        )}
         <p className="text-dt-text-subtle text-xs mt-dt-2">
           Thank you to archive.org and Deadheads around the world for sharing their recordings!
         </p>

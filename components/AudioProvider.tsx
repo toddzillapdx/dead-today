@@ -2,10 +2,20 @@
 
 import React, { createContext, useContext, useState, useRef, useEffect, ReactNode, useCallback } from 'react';
 
+export interface ShowInfo {
+  identifier?: string;
+  venue?: string;
+  date?: string;
+  city?: string;
+}
+
 export interface Track {
   url: string;
   title: string;
   trackId: string;
+  // Which show this track belongs to. Lets one queue span several shows
+  // (e.g. "Play this day") while the player UI / lock screen stay accurate.
+  show?: ShowInfo;
 }
 
 export interface AudioContextType {
@@ -20,8 +30,10 @@ export interface AudioContextType {
   togglePlay: () => void;
   seek: (time: number) => void;
   setVolume: (vol: number) => void;
-  loadTrack: (url: string, title: string, trackId: string) => void;
-  setPlaylist: (tracks: Track[], startIndex: number, identifier?: string, showInfo?: { venue?: string; date?: string; city?: string }) => void;
+  /** Replace the queue and start playing at startIndex. Returns a token for appendTracks. */
+  playTracks: (tracks: Track[], startIndex?: number) => number;
+  /** Add tracks to the end of the queue started by playTracks (ignored if superseded). */
+  appendTracks: (tracks: Track[], token: number) => void;
   skipNext: () => void;
   skipPrevious: () => void;
   hasNext: boolean;
@@ -34,6 +46,33 @@ export interface AudioContextType {
 
 const AudioContext = createContext<AudioContextType | undefined>(undefined);
 
+const MAX_CONSECUTIVE_ERRORS = 3;
+const ARTWORK_URL = 'https://www.toddames.com/dead-today/tape-spines.jpg';
+
+// Update MediaSession metadata (CarPlay, lock screen, etc.).
+function updateMediaSession(title: string, show: ShowInfo | undefined, audio: HTMLAudioElement | null) {
+  if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
+
+  // Force iOS to drop the previous track from its cache
+  navigator.mediaSession.metadata = null;
+  navigator.mediaSession.metadata = new MediaMetadata({
+    title,
+    artist: show?.venue || 'Grateful Dead',
+    album: show?.city && show?.date ? `${show.city}, ${show.date}` : show?.date || 'Dead Today',
+    // Absolute URL so CarPlay can resolve the image
+    artwork: [{ src: ARTWORK_URL, sizes: '512x512', type: 'image/jpeg' }],
+  });
+  navigator.mediaSession.playbackState = 'playing';
+
+  if (audio && 'setPositionState' in navigator.mediaSession && isFinite(audio.duration)) {
+    navigator.mediaSession.setPositionState({
+      duration: audio.duration || 0,
+      playbackRate: audio.playbackRate || 1,
+      position: audio.currentTime || 0,
+    });
+  }
+}
+
 export function AudioProvider({ children }: { children: ReactNode }) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -43,38 +82,15 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const [currentTrackTitle, setCurrentTrackTitle] = useState('');
   const [playlist, setPlaylistState] = useState<Track[]>([]);
   const [currentTrackIndex, setCurrentTrackIndex] = useState(-1);
-  const [currentShowIdentifier, setCurrentShowIdentifier] = useState<string | null>(null);
-  const [showVenue, setShowVenue] = useState<string>('');
-  const [showDate, setShowDate] = useState<string>('');
-  const [showCity, setShowCity] = useState<string>('');
-  
-  // Refs to track current state for use in event handlers
-  const currentTrackIndexRef = useRef(-1);
-  const playlistRef = useRef<Track[]>([]);
-  const currentTrackIdRef = useRef<string | null>(null);
+  const [currentShow, setCurrentShow] = useState<ShowInfo>({});
+
+  // Refs so event handlers always see the latest values
   const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  // Keep refs in sync with state for use in closures
-  useEffect(() => {
-    currentTrackIndexRef.current = currentTrackIndex;
-  }, [currentTrackIndex]);
-
-  useEffect(() => {
-    playlistRef.current = playlist;
-  }, [playlist]);
-
-  useEffect(() => {
-    currentTrackIdRef.current = currentTrackId;
-  }, [currentTrackId]);
-
-  // Create audio element only on client
-  useEffect(() => {
-    if (!audioRef.current && typeof window !== 'undefined') {
-      audioRef.current = new Audio();
-      audioRef.current.volume = volume;
-      audioRef.current.crossOrigin = 'anonymous';
-    }
-  }, []);
+  const playlistRef = useRef<Track[]>([]);
+  const indexRef = useRef(-1);
+  const queueTokenRef = useRef(0);
+  const errorStreakRef = useRef(0);
+  const metaHandlerRef = useRef<(() => void) | null>(null);
 
   const play = useCallback(() => {
     audioRef.current?.play().catch(() => {});
@@ -85,9 +101,11 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const togglePlay = useCallback(() => {
-    if (isPlaying) pause();
-    else play();
-  }, [isPlaying, pause, play]);
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.paused) play();
+    else pause();
+  }, [pause, play]);
 
   const seek = useCallback((time: number) => {
     if (audioRef.current) audioRef.current.currentTime = time;
@@ -98,124 +116,57 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     if (audioRef.current) audioRef.current.volume = vol;
   }, []);
 
-  // Update MediaSession metadata (for CarPlay, lock screen, etc.)
-  // This function is called AFTER loadedmetadata event to ensure audio element is ready
-  const updateMediaSession = useCallback((title: string, audio: HTMLAudioElement | null) => {
-    if (typeof window !== 'undefined' && 'mediaSession' in navigator) {
-      // 1. Force iOS to completely drop the previous track from its cache
-      navigator.mediaSession.metadata = null;
+  // Load and play the track at `index` in the current queue.
+  const startTrack = useCallback((index: number) => {
+    const audio = audioRef.current;
+    const track = playlistRef.current[index];
+    if (!audio || !track) return;
 
-      // 2. Assign new metadata with absolute URL for artwork
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: title,
-        artist: showVenue || 'Grateful Dead',
-        album: showCity && showDate ? `${showCity}, ${showDate}` : 'Dead Today',
-        artwork: [
-          {
-            // Use absolute URL so CarPlay can successfully resolve the image
-            src: 'https://www.toddames.com/dead-today/tape-spines.jpg',
-            sizes: '512x512',
-            type: 'image/jpeg'
-          }
-        ]
-      });
-
-      // 3. Explicitly tell Apple's subsystem that a fresh timeline state has started
-      navigator.mediaSession.playbackState = 'playing';
-      
-      if (audio && 'setPositionState' in navigator.mediaSession) {
-        navigator.mediaSession.setPositionState({
-          duration: audio.duration || 0,
-          playbackRate: audio.playbackRate || 1,
-          position: audio.currentTime || 0
-        });
-      }
-
-      // Set action handlers
-      navigator.mediaSession.setActionHandler('play', () => play());
-      navigator.mediaSession.setActionHandler('pause', () => pause());
-      // Note: skipNext and skipPrevious refs will be resolved at call time
-    }
-  }, [showVenue, showDate, showCity, play, pause]);
-
-  // Helper to bind metadata update to loadedmetadata event
-  const bindMetadataUpdate = useCallback((audio: HTMLAudioElement, title: string) => {
-    const updateMetaOnceLoaded = () => {
-      updateMediaSession(title, audio);
-      audio.removeEventListener('loadedmetadata', updateMetaOnceLoaded);
-    };
-    audio.addEventListener('loadedmetadata', updateMetaOnceLoaded, { once: true });
-  }, [updateMediaSession]);
-
-  const loadTrack = useCallback((url: string, title: string, trackId: string) => {
-    // Update track info for UI
-    setCurrentTrackId(trackId);
-    setCurrentTrackTitle(title);
+    indexRef.current = index;
+    setCurrentTrackIndex(index);
+    setCurrentTrackId(track.trackId);
+    setCurrentTrackTitle(track.title);
+    setCurrentShow(track.show ?? {});
     setCurrentTime(0);
-    
-    // Find the track index in the playlist using ref (avoids closure issues)
-    const trackIndex = playlistRef.current.findIndex(t => t.trackId === trackId);
-    
-    if (audioRef.current) {
-      audioRef.current.src = url;
-      audioRef.current.load();
-      
-      // Update index immediately and sync ref for use in event handlers
-      if (trackIndex >= 0) {
-        setCurrentTrackIndex(trackIndex);
-        currentTrackIndexRef.current = trackIndex;
-      }
-      
-      // Bind metadata update to loadedmetadata event so iOS recognizes the audio is ready
-      bindMetadataUpdate(audioRef.current, title);
-      
-      play();
-    }
-  }, [bindMetadataUpdate, play]);
 
-  const setPlaylist = useCallback((tracks: Track[], startIndex: number, identifier?: string, showInfo?: { venue?: string; date?: string; city?: string }) => {
-    // The show page re-registers its playlist every time it mounts. If the
-    // track that's already playing is in the new list, keep pointing at it
-    // instead of resetting to startIndex (which broke "next" after navigating
-    // back to a show that was playing).
-    const playingIdx = currentTrackIdRef.current
-      ? tracks.findIndex((t) => t.trackId === currentTrackIdRef.current)
-      : -1;
-    const nextIndex = playingIdx >= 0 ? playingIdx : startIndex;
-    playlistRef.current = tracks;
-    currentTrackIndexRef.current = nextIndex;
-    setPlaylistState(tracks);
-    setCurrentTrackIndex(nextIndex);
-    if (identifier) setCurrentShowIdentifier(identifier);
-    if (showInfo) {
-      setShowVenue(showInfo.venue || '');
-      setShowDate(showInfo.date || '');
-      setShowCity(showInfo.city || '');
-    }
+    audio.src = track.url;
+    audio.load();
+
+    // Publish lock-screen metadata once iOS considers the audio ready. Keep a
+    // single pending handler so a quick skip can't apply the old track's title.
+    if (metaHandlerRef.current) audio.removeEventListener('loadedmetadata', metaHandlerRef.current);
+    const onMeta = () => updateMediaSession(track.title, track.show, audio);
+    metaHandlerRef.current = onMeta;
+    audio.addEventListener('loadedmetadata', onMeta, { once: true });
+
+    audio.play().catch(() => {});
   }, []);
 
-  const skipNext = useCallback(() => {
-    const index = currentTrackIndexRef.current;
-    const tracks = playlistRef.current;
-    if (index >= 0 && index < tracks.length - 1) {
-      const next = tracks[index + 1];
-      const nextIndex = index + 1;
-      currentTrackIndexRef.current = nextIndex;
-      setCurrentTrackIndex(nextIndex);
-      setCurrentTrackId(next.trackId);
-      setCurrentTrackTitle(next.title);
-      setCurrentTime(0);
-      if (audioRef.current) {
-        audioRef.current.src = next.url;
-        audioRef.current.load();
-        
-        // Bind metadata update to loadedmetadata event
-        bindMetadataUpdate(audioRef.current, next.title);
-        
-        audioRef.current.play().catch(() => {});
-      }
+  const playTracks = useCallback((tracks: Track[], startIndex = 0) => {
+    queueTokenRef.current += 1;
+    errorStreakRef.current = 0;
+    playlistRef.current = tracks;
+    setPlaylistState(tracks);
+    startTrack(startIndex);
+    return queueTokenRef.current;
+  }, [startTrack]);
+
+  const appendTracks = useCallback((tracks: Track[], token: number) => {
+    if (token !== queueTokenRef.current || tracks.length === 0) return;
+    const prevLength = playlistRef.current.length;
+    playlistRef.current = [...playlistRef.current, ...tracks];
+    setPlaylistState(playlistRef.current);
+    // If the queue had already played through to its end while we were still
+    // loading the next show, pick up where it left off.
+    if (audioRef.current?.ended && indexRef.current === prevLength - 1) {
+      startTrack(prevLength);
     }
-  }, [bindMetadataUpdate]);
+  }, [startTrack]);
+
+  const skipNext = useCallback(() => {
+    const next = indexRef.current + 1;
+    if (indexRef.current >= 0 && next < playlistRef.current.length) startTrack(next);
+  }, [startTrack]);
 
   const skipPrevious = useCallback(() => {
     const audio = audioRef.current;
@@ -223,106 +174,70 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       audio.currentTime = 0;
       return;
     }
-    const index = currentTrackIndexRef.current;
-    const tracks = playlistRef.current;
-    if (index > 0) {
-      const prev = tracks[index - 1];
-      const prevIndex = index - 1;
-      currentTrackIndexRef.current = prevIndex;
-      setCurrentTrackIndex(prevIndex);
-      setCurrentTrackId(prev.trackId);
-      setCurrentTrackTitle(prev.title);
-      setCurrentTime(0);
-      if (audio) {
-        audio.src = prev.url;
-        audio.load();
-        
-        // Bind metadata update to loadedmetadata event
-        bindMetadataUpdate(audio, prev.title);
-        
-        audio.play().catch(() => {});
-      }
-    } else if (audio) {
-      audio.currentTime = 0;
-    }
-  }, [bindMetadataUpdate]);
+    if (indexRef.current > 0) startTrack(indexRef.current - 1);
+    else if (audio) audio.currentTime = 0;
+  }, [startTrack]);
 
-  // Fix up action handlers now that skipNext/skipPrevious exist
+  // Create the audio element and wire its events (client only).
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'mediaSession' in navigator) {
-      navigator.mediaSession.setActionHandler('nexttrack', () => skipNext());
-      navigator.mediaSession.setActionHandler('previoustrack', () => skipPrevious());
-    }
-  }, [skipNext, skipPrevious]);
-
-  // Set up event listeners (minimal deps)
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
+    const audio = new Audio();
+    audio.volume = 0.8;
+    audio.crossOrigin = 'anonymous';
+    audioRef.current = audio;
 
     const handlePlay = () => setIsPlaying(true);
     const handlePause = () => setIsPlaying(false);
-    const handleTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
+    const handlePlaying = () => {
+      errorStreakRef.current = 0;
     };
-    const handleLoadedMetadata = () => {
-      setDuration(audio.duration);
-    };
+    const handleTimeUpdate = () => setCurrentTime(audio.currentTime);
+    const handleLoadedMetadata = () => setDuration(audio.duration);
+
     const advance = () => {
-      // Auto-advance to next track using refs (always have latest values)
-      const index = currentTrackIndexRef.current;
-      const tracks = playlistRef.current;
-      
-      if (index >= 0 && index < tracks.length - 1) {
-        const nextTrack = tracks[index + 1];
-        
-        // Update state AND ref immediately
-        const nextIndex = index + 1;
-        currentTrackIndexRef.current = nextIndex;
-        setCurrentTrackIndex(nextIndex);
-        
-        // Update track info for UI
-        setCurrentTrackId(nextTrack.trackId);
-        setCurrentTrackTitle(nextTrack.title);
-        setCurrentTime(0);
-        
-        if (audio && nextTrack) {
-          audio.src = nextTrack.url;
-          audio.load();
-          
-          // Bind metadata update to loadedmetadata event
-          // Create inline to avoid hoisting issues with bindMetadataUpdate
-          const updateMetaOnceLoaded = () => {
-            updateMediaSession(nextTrack.title, audio);
-            audio.removeEventListener('loadedmetadata', updateMetaOnceLoaded);
-          };
-          audio.addEventListener('loadedmetadata', updateMetaOnceLoaded, { once: true });
-          
-          audio.play().catch(() => {});
-        }
-      } else {
+      const next = indexRef.current + 1;
+      if (indexRef.current >= 0 && next < playlistRef.current.length) startTrack(next);
+      else setIsPlaying(false);
+    };
+    // A file that fails to load (404, CDN hiccup) shouldn't leave the player
+    // stuck: move on to the next track, but give up if several fail in a row
+    // (probably offline) rather than racing through the whole queue.
+    const handleError = () => {
+      errorStreakRef.current += 1;
+      if (errorStreakRef.current >= MAX_CONSECUTIVE_ERRORS) {
         setIsPlaying(false);
+        return;
       }
+      advance();
     };
 
     audio.addEventListener('play', handlePlay);
     audio.addEventListener('pause', handlePause);
+    audio.addEventListener('playing', handlePlaying);
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
     audio.addEventListener('ended', advance);
-    // A file that fails to load (404, CDN hiccup, unsupported) shouldn't leave
-    // the player silently stuck: move on to the next track.
-    audio.addEventListener('error', advance);
+    audio.addEventListener('error', handleError);
 
     return () => {
+      audio.pause();
       audio.removeEventListener('play', handlePlay);
       audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('playing', handlePlaying);
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
       audio.removeEventListener('ended', advance);
-      audio.removeEventListener('error', advance);
+      audio.removeEventListener('error', handleError);
     };
-  }, [updateMediaSession]);
+  }, [startTrack]);
+
+  // Lock-screen / CarPlay transport controls
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('mediaSession' in navigator)) return;
+    navigator.mediaSession.setActionHandler('play', () => play());
+    navigator.mediaSession.setActionHandler('pause', () => pause());
+    navigator.mediaSession.setActionHandler('nexttrack', () => skipNext());
+    navigator.mediaSession.setActionHandler('previoustrack', () => skipPrevious());
+  }, [play, pause, skipNext, skipPrevious]);
 
   // Update page title when track changes (for Apple Watch / CarPlay)
   useEffect(() => {
@@ -346,16 +261,16 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     togglePlay,
     seek,
     setVolume,
-    loadTrack,
-    setPlaylist,
+    playTracks,
+    appendTracks,
     skipNext,
     skipPrevious,
     hasNext,
     hasPrevious,
-    currentShowIdentifier,
-    showVenue,
-    showDate,
-    showCity,
+    currentShowIdentifier: currentShow.identifier ?? null,
+    showVenue: currentShow.venue ?? '',
+    showDate: currentShow.date ?? '',
+    showCity: currentShow.city ?? '',
   };
 
   return (

@@ -1,4 +1,5 @@
 import { Show } from "./types";
+import { rankRecordings } from "./recordingScore";
 
 export interface ShowGroup {
   date: string;
@@ -30,9 +31,9 @@ export function groupShowsByDate(shows: Show[]): ShowGroup[] {
   }
 
   const groups = Array.from(map.values());
-  // Sort recordings within each group by rating desc
+  // Best recording first (weighted rating + source quality)
   for (const g of groups) {
-    g.recordings.sort((a, b) => b.avgRating - a.avgRating);
+    g.recordings = rankRecordings(g.recordings);
   }
   return groups;
 }
