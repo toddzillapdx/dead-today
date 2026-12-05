@@ -14,8 +14,7 @@ export function ToddsFavorites() {
           Nothing on this date in Dead history.
         </h3>
         <p className="text-dt-text-muted text-sm">
-          Here are three of Todd&apos;s favorites — shows with both Scarlet &gt;
-          Fire and Morning Dew.
+          Here are some of Todd&apos;s favorites to listen to instead.
         </p>
       </div>
       <div className="space-y-dt-3">
