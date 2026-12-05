@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useFavorites } from '@/components/useFavorites';
 import { FavoriteButton } from '@/components/FavoriteButton';
+import { ShareButton } from '@/components/ShareButton';
 import { useQueuePlayer } from '@/components/useQueuePlayer';
 import { loadShowTracks } from '@/lib/dayQueue';
 import {
@@ -79,8 +80,6 @@ export function FavoritesPage() {
   const { state: playState, play } = useQueuePlayer();
   const [order, setOrder] = useState<FavoriteOrder>('saved');
   const [shared, setShared] = useState<{ ids: string[]; items: (Favorite | null)[] | null }>({ ids: [], items: null });
-  const [shareNote, setShareNote] = useState('');
-  const [shareUrl, setShareUrl] = useState('');
 
   // Saved play-order preference
   useEffect(() => {
@@ -125,26 +124,6 @@ export function FavoritesPage() {
   const playList = (list: Favorite[], o: FavoriteOrder) =>
     play(orderFavorites(list, o).map((f) => () => loadShowTracks(f)));
 
-  const share = async () => {
-    const url = buildShareUrl(window.location.origin, base(), favorites);
-    setShareNote('');
-    setShareUrl('');
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title: 'My Dead Today favorites', url });
-        return;
-      } catch (e) {
-        if ((e as Error).name === 'AbortError') return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      setShareNote('Link copied');
-    } catch {
-      setShareUrl(url); // last resort: show it to copy by hand
-    }
-  };
-
   const playLabel = playState === 'loading' ? 'Loading…' : playState === 'playing' ? 'Restart' : 'Play';
 
   return (
@@ -181,6 +160,13 @@ export function FavoritesPage() {
                 >
                   {sharedNew.length === 0 ? 'Already in your favorites' : `Add ${sharedNew.length === sharedFound.length ? 'all' : sharedNew.length} to my favorites`}
                 </button>
+                {sharedFound.length > 0 && (
+                  <ShareButton
+                    label="Share this list"
+                    title="A Dead Today list"
+                    getUrl={() => buildShareUrl(window.location.origin, base(), sharedFound)}
+                  />
+                )}
               </div>
               <div className="space-y-dt-2">
                 {shared.items.map((f, i) =>
@@ -225,23 +211,16 @@ export function FavoritesPage() {
                 {playLabel} favorites
               </button>
               <OrderPicker value={order} onChange={chooseOrder} />
-              <button
-                onClick={share}
-                className="rounded-dt-lg border border-dt px-dt-4 py-dt-2 text-sm hover:bg-dt-raised transition"
-                style={{ borderColor: 'rgba(255,255,255,0.25)' }}
-              >
-                Share
-              </button>
+              <ShareButton
+                title="My Dead Today favorites"
+                getUrl={() => buildShareUrl(window.location.origin, base(), favorites)}
+              />
             </div>
             {playState === 'error' && (
               <p className="text-dt-text-subtle text-xs">Couldn&apos;t load any of these recordings right now. Try again in a moment.</p>
             )}
-            <p className="text-dt-text-subtle text-xs" role="status" aria-live="polite">
-              {shareNote}
-              {favorites.length > MAX_SHARED && !shareNote && `A shared link includes up to ${MAX_SHARED} shows.`}
-            </p>
-            {shareUrl && (
-              <input readOnly value={shareUrl} onFocus={(e) => e.currentTarget.select()} aria-label="Share link" className="w-full px-dt-3 py-dt-2 rounded-dt-lg bg-dt-surface text-xs text-dt-bone" />
+            {favorites.length > MAX_SHARED && (
+              <p className="text-dt-text-subtle text-xs">A shared link includes up to {MAX_SHARED} shows.</p>
             )}
             <div className="space-y-dt-2">
               {orderFavorites(favorites, 'saved').map((f) => (

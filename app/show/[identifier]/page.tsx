@@ -1,9 +1,12 @@
+import { cache } from 'react';
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { ShowDetailClient } from '@/components/ShowDetailClient';
 import { ArchiveUnavailablePage } from '@/components/ArchiveUnavailablePage';
 import { metadataUrl, normalizeTracks, averageRating, fetchArchive, isValidIdentifier } from '@/lib/archive';
 import { deriveEra } from '@/lib/era';
 import { htmlToText } from '@/lib/setlist';
+import { describeShow } from '@/lib/showMeta';
 
 interface ArchiveMetadata {
   identifier?: string;
@@ -20,7 +23,8 @@ type ShowMetadataResult =
   | { status: 'not_found' }
   | { status: 'unavailable' };
 
-async function fetchShowMetadata(identifier: string): Promise<ShowMetadataResult> {
+// cache(): the page and generateMetadata both need this; fetch it once per request.
+const fetchShowMetadata = cache(async (identifier: string): Promise<ShowMetadataResult> => {
   try {
     const res = await fetchArchive(metadataUrl(identifier), {
       headers: { Accept: 'application/json' },
@@ -41,12 +45,41 @@ async function fetchShowMetadata(identifier: string): Promise<ShowMetadataResult
     // Network failure or 10s timeout — Archive.org is unreachable.
     return { status: 'unavailable' };
   }
-}
+});
 
 interface ShowParams {
   params: Promise<{
     identifier: string;
   }>;
+}
+
+const OG_IMAGE = 'https://dead-today-build.vercel.app/dead-today/dead-today-og.png';
+
+// Link previews (iMessage, Slack, social): name the actual show instead of the
+// generic site card.
+export async function generateMetadata({ params }: ShowParams): Promise<Metadata> {
+  const { identifier } = await params;
+  if (!isValidIdentifier(identifier)) return {};
+  const data = await fetchShowMetadata(identifier);
+  if (data.status !== 'ok') return {};
+
+  const { title, description } = describeShow({
+    venue: data.metadata.venue,
+    city: data.metadata.coverage,
+    date: (data.metadata.date ?? '').slice(0, 10),
+  });
+  return {
+    title,
+    description,
+    openGraph: {
+      title,
+      description,
+      siteName: 'Dead Today',
+      type: 'website',
+      images: [{ url: OG_IMAGE, width: 1200, height: 630, alt: 'Dead Today' }],
+    },
+    twitter: { card: 'summary_large_image', title, description, images: [OG_IMAGE] },
+  };
 }
 
 export default async function ShowDetailPage({ params }: ShowParams) {

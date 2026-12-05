@@ -5,6 +5,7 @@ import { TrackList } from '@/components/TrackList';
 import { StarRating } from '@/components/StarRating';
 import { useAudio } from '@/components/AudioProvider';
 import { FavoriteButton } from '@/components/FavoriteButton';
+import { ShareButton } from '@/components/ShareButton';
 import Link from 'next/link';
 
 interface ShowDetailClientProps {
@@ -67,8 +68,8 @@ export function ShowDetailClient({
           />
         </div>
           <div className="flex-1">
-            <div className="flex items-center gap-3 mb-2">
-              <h1 className="text-4xl font-display font-bold uppercase">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mb-2">
+              <h1 className="text-3xl sm:text-4xl whitespace-nowrap font-display font-bold uppercase">
                 {date}
               </h1>
               {avgRating > 0 && <StarRating rating={avgRating} size="md" />}
@@ -85,6 +86,14 @@ export function ShowDetailClient({
                 {era}
               </p>
             )}
+            <div className="mt-4">
+              <ShareButton
+                title={`${venue} · ${date}`}
+                getUrl={() =>
+                  `${window.location.origin}${process.env.NEXT_PUBLIC_BASE_PATH ?? ''}/show/${encodeURIComponent(identifier)}`
+                }
+              />
+            </div>
           </div>
         </div>
       </header>
