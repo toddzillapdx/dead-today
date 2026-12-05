@@ -56,7 +56,7 @@ interface RawSearchDoc {
   description?: string | string[];
 }
 
-interface RawFile {
+export interface RawFile {
   name: string;
   format?: string;
   title?: string;
@@ -128,10 +128,35 @@ export function normalizeShows(docs: RawSearchDoc[]): Show[] {
 }
 
 // ---- Track normalization (Metadata) ----
-// Keep only MP3 files (VBR MP3 / 64Kbps MP3); filter FLAC, Ogg, XML, etc.
+// Keep only MP3 files; filter FLAC, Ogg, XML, etc.
 function isMp3(file: RawFile): boolean {
   const fmt = (file.format ?? "").toLowerCase();
   return fmt.includes("mp3") || /\.mp3$/i.test(file.name);
+}
+
+// Archive items often carry several MP3 renditions of every song (the VBR
+// derivative, a 64Kbps derivative, sometimes an uploaded original). Listing all
+// of them shows each song 2-3 times, so keep a single rendition per item:
+// prefer VBR MP3, then any non-64Kbps MP3, then whatever MP3s exist.
+export function pickMp3Rendition(files: RawFile[]): RawFile[] {
+  const mp3s = files.filter(isMp3);
+  const fmt = (f: RawFile) => (f.format ?? "").toLowerCase();
+  const vbr = mp3s.filter((f) => fmt(f).includes("vbr"));
+  if (vbr.length) return vbr;
+  const notLow = mp3s.filter((f) => !fmt(f).includes("64kbps"));
+  if (notLow.length) return notLow;
+  return mp3s;
+}
+
+// Average star rating from an item's `reviews` array (Metadata API). Returns 0
+// when there are no usable ratings.
+export function averageRating(reviews: { stars?: string | number }[] | undefined): number {
+  if (!Array.isArray(reviews)) return 0;
+  const stars = reviews
+    .map((r) => toNum(r?.stars, NaN))
+    .filter((n) => Number.isFinite(n) && n >= 1 && n <= 5);
+  if (!stars.length) return 0;
+  return stars.reduce((a, b) => a + b, 0) / stars.length;
 }
 
 // Infer disc/set number from filename pattern "...d1t01.mp3" -> disc 1.
@@ -141,8 +166,7 @@ function inferDisc(filename: string): number {
 }
 
 export function normalizeTracks(identifier: string, files: RawFile[]): Track[] {
-  return files
-    .filter(isMp3)
+  return pickMp3Rendition(files)
     .map((f) => {
       const trackNumber = toNum(f.track, 0);
       return {

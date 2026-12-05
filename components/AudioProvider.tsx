@@ -51,6 +51,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   // Refs to track current state for use in event handlers
   const currentTrackIndexRef = useRef(-1);
   const playlistRef = useRef<Track[]>([]);
+  const currentTrackIdRef = useRef<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Keep refs in sync with state for use in closures
@@ -61,6 +62,10 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     playlistRef.current = playlist;
   }, [playlist]);
+
+  useEffect(() => {
+    currentTrackIdRef.current = currentTrackId;
+  }, [currentTrackId]);
 
   // Create audio element only on client
   useEffect(() => {
@@ -169,8 +174,18 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   }, [bindMetadataUpdate, play]);
 
   const setPlaylist = useCallback((tracks: Track[], startIndex: number, identifier?: string, showInfo?: { venue?: string; date?: string; city?: string }) => {
+    // The show page re-registers its playlist every time it mounts. If the
+    // track that's already playing is in the new list, keep pointing at it
+    // instead of resetting to startIndex (which broke "next" after navigating
+    // back to a show that was playing).
+    const playingIdx = currentTrackIdRef.current
+      ? tracks.findIndex((t) => t.trackId === currentTrackIdRef.current)
+      : -1;
+    const nextIndex = playingIdx >= 0 ? playingIdx : startIndex;
+    playlistRef.current = tracks;
+    currentTrackIndexRef.current = nextIndex;
     setPlaylistState(tracks);
-    setCurrentTrackIndex(startIndex);
+    setCurrentTrackIndex(nextIndex);
     if (identifier) setCurrentShowIdentifier(identifier);
     if (showInfo) {
       setShowVenue(showInfo.venue || '');
@@ -253,7 +268,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     const handleLoadedMetadata = () => {
       setDuration(audio.duration);
     };
-    const handleEnded = () => {
+    const advance = () => {
       // Auto-advance to next track using refs (always have latest values)
       const index = currentTrackIndexRef.current;
       const tracks = playlistRef.current;
@@ -294,14 +309,18 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     audio.addEventListener('pause', handlePause);
     audio.addEventListener('timeupdate', handleTimeUpdate);
     audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('ended', advance);
+    // A file that fails to load (404, CDN hiccup, unsupported) shouldn't leave
+    // the player silently stuck: move on to the next track.
+    audio.addEventListener('error', advance);
 
     return () => {
       audio.removeEventListener('play', handlePlay);
       audio.removeEventListener('pause', handlePause);
       audio.removeEventListener('timeupdate', handleTimeUpdate);
       audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('ended', advance);
+      audio.removeEventListener('error', advance);
     };
   }, [updateMediaSession]);
 

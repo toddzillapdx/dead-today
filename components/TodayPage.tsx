@@ -8,12 +8,6 @@ import { ToddsFavorites } from "@/components/ToddsFavorites";
 import { groupShowsByDate, ShowGroup } from "@/lib/groupShows";
 import { cache } from "@/lib/cache";
 
-interface TodayPageProps {
-  initialShows?: Show[];
-  initialDate?: string;
-  initialArchiveDown?: boolean;
-}
-
 function monthDayToday(): string {
   const d = new Date();
   const mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -40,58 +34,54 @@ function formatDateDisplay(monthDay: string): string {
   return `${months[parseInt(month) - 1]} ${parseInt(day)}`;
 }
 
-export function TodayPage({
-  initialShows = [],
-  initialDate = monthDayToday(),
-  initialArchiveDown = false,
-}: TodayPageProps) {
-  const [shows, setShows] = useState<Show[]>(initialShows);
-  const [loading, setLoading] = useState(initialShows.length === 0 && !initialArchiveDown);
+export function TodayPage() {
+  // The date is computed in the browser so it always reflects the visitor's
+  // own local day (no server timezone guessing).
+  const [monthDay, setMonthDay] = useState<string | null>(null);
+  const [shows, setShows] = useState<Show[]>([]);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    if (initialShows.length > 0 || initialArchiveDown) return;
+    setMonthDay(monthDayToday());
+  }, []);
+
+  useEffect(() => {
+    if (!monthDay) return;
+    let cancelled = false;
 
     const fetchTodayShows = async () => {
       try {
         // Check cache first
-        const cached = await cache.getOnThisDay(initialDate);
+        const cached = await cache.getOnThisDay(monthDay);
         if (cached) {
-          setShows(cached);
-          setLoading(false);
+          if (!cancelled) setShows(cached);
           return;
         }
 
-        // Fetch from API
-        const res = await fetch(
-          `/api/shows?monthDay=${encodeURIComponent(initialDate)}`
-        );
-
+        const res = await fetch(`/api/shows?monthDay=${encodeURIComponent(monthDay)}`);
         if (!res.ok) {
-          // Either "no shows on this date" (404) or Archive.org is
-          // unreachable (503) — both fall back to Todd's Favorites below,
-          // no error message shown on the Today tab.
-          setShows([]);
-          setLoading(false);
+          // 404 = no shows on this date; 503 = Archive.org unreachable.
+          // Both fall back to Todd's Favorites below.
+          if (!cancelled) setShows([]);
           return;
         }
 
         const data = await res.json();
-        const shows = data.shows || [];
-        setShows(shows);
-
-        // Cache for future use
-        if (shows.length > 0) {
-          await cache.setOnThisDay(initialDate, shows);
-        }
+        const found: Show[] = data.shows || [];
+        if (!cancelled) setShows(found);
+        if (found.length > 0) await cache.setOnThisDay(monthDay, found);
       } catch {
-        setShows([]);
+        if (!cancelled) setShows([]);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
 
     fetchTodayShows();
-  }, [initialDate, initialShows, initialArchiveDown]);
+    return () => {
+      cancelled = true;
+    };
+  }, [monthDay]);
 
   const groups = groupShowsByDate(shows);
   const featuredGroup = groups[0];
@@ -103,7 +93,7 @@ export function TodayPage({
       <div>
         <h2 className="font-display font-bold text-3xl mb-dt-2">On This Day</h2>
         <p className="text-dt-text-muted text-sm">
-          Dead history for {formatDateDisplay(initialDate)}
+          Dead history for {monthDay ? formatDateDisplay(monthDay) : ""}
           {!loading && groups.length > 0 && (
             <span className="ml-dt-2">· {groups.length} {groups.length === 1 ? "show" : "shows"}</span>
           )}

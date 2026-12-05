@@ -72,7 +72,7 @@ export function ShowDetailClient({
               <h1 className="text-4xl font-display font-bold uppercase">
                 {date}
               </h1>
-              <StarRating rating={avgRating} size="md" />
+              {avgRating > 0 && <StarRating rating={avgRating} size="md" />}
             </div>
             <p className="text-dt-text-subtle text-lg mb-2">
               {venue}
