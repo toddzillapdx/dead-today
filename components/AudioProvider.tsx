@@ -47,6 +47,12 @@ export interface AudioContextType {
 const AudioContext = createContext<AudioContextType | undefined>(undefined);
 
 const MAX_CONSECUTIVE_ERRORS = 3;
+// Start loading the next track into the standby player this long before the
+// current one ends, so the hand-off doesn't wait on the network.
+const PRELOAD_LEAD_SECS = 60;
+// Tiny silent WAV used once to "unlock" the standby player inside a user
+// gesture (iOS only lets elements that were played from a tap play later).
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
 const ARTWORK_URL = 'https://www.toddames.com/dead-today/tape-spines.jpg';
 
 // Update MediaSession metadata (CarPlay, lock screen, etc.).
@@ -85,50 +91,84 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   const [currentShow, setCurrentShow] = useState<ShowInfo>({});
 
   // Refs so event handlers always see the latest values
-  const audioRef = useRef<HTMLAudioElement | null>(null);
+  //
+  // Two <audio> elements take turns: one is "active" (what you hear), the other
+  // is "standby" and preloads the next track so the hand-off is near-instant.
+  // Events from the standby element are ignored.
+  const audiosRef = useRef<HTMLAudioElement[]>([]);
+  const activeRef = useRef(0);
+  const standbyReadyRef = useRef<{ index: number; url: string } | null>(null);
+  const unlockedRef = useRef(false);
   const playlistRef = useRef<Track[]>([]);
   const indexRef = useRef(-1);
   const queueTokenRef = useRef(0);
   const errorStreakRef = useRef(0);
   const metaHandlerRef = useRef<(() => void) | null>(null);
 
+  const getActive = () => audiosRef.current[activeRef.current];
+  const getStandby = () => audiosRef.current[1 - activeRef.current];
+
   const play = useCallback(() => {
-    audioRef.current?.play().catch(() => {});
+    getActive()?.play().catch(() => {});
   }, []);
 
   const pause = useCallback(() => {
-    audioRef.current?.pause();
+    getActive()?.pause();
   }, []);
 
   const togglePlay = useCallback(() => {
-    const audio = audioRef.current;
+    const audio = getActive();
     if (!audio) return;
     if (audio.paused) play();
     else pause();
   }, [pause, play]);
 
   const seek = useCallback((time: number) => {
-    if (audioRef.current) audioRef.current.currentTime = time;
+    const audio = getActive();
+    if (audio) audio.currentTime = time;
   }, []);
 
   const setVolume = useCallback((vol: number) => {
     setVolumeState(vol);
-    if (audioRef.current) audioRef.current.volume = vol;
+    audiosRef.current.forEach((a) => (a.volume = vol));
   }, []);
 
-  // Load and play the track at `index` in the current queue.
-  const startTrack = useCallback((index: number) => {
-    const audio = audioRef.current;
-    const track = playlistRef.current[index];
-    if (!audio || !track) return;
+  // Empty an element without triggering error events.
+  const clearElement = (audio: HTMLAudioElement | undefined) => {
+    if (!audio) return;
+    audio.pause();
+    audio.removeAttribute('src');
+    audio.load();
+  };
 
+  // Load the next track into the standby element (idempotent).
+  const preloadNext = useCallback(() => {
+    const nextIndex = indexRef.current + 1;
+    const track = playlistRef.current[nextIndex];
+    const standby = getStandby();
+    if (!track || !standby) return;
+    const ready = standbyReadyRef.current;
+    if (ready && ready.index === nextIndex && ready.url === track.url) return;
+    standby.preload = 'auto';
+    standby.src = track.url;
+    standby.load();
+    standbyReadyRef.current = { index: nextIndex, url: track.url };
+  }, []);
+
+  // Publish a track to the UI state.
+  const publishTrack = useCallback((index: number, track: Track) => {
     indexRef.current = index;
     setCurrentTrackIndex(index);
     setCurrentTrackId(track.trackId);
     setCurrentTrackTitle(track.title);
     setCurrentShow(track.show ?? {});
     setCurrentTime(0);
+  }, []);
 
+  // Classic path: load the track into the active element and play it.
+  const loadOnActive = useCallback((track: Track) => {
+    const audio = getActive();
+    if (!audio) return;
     audio.src = track.url;
     audio.load();
 
@@ -142,11 +182,74 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     audio.play().catch(() => {});
   }, []);
 
+  // Fast path: the standby element already has this track buffered — switch to it.
+  const swapToStandby = useCallback((index: number, track: Track) => {
+    const prev = getActive();
+    const next = getStandby();
+    activeRef.current = 1 - activeRef.current; // `next` is now active
+    standbyReadyRef.current = null;
+    if (metaHandlerRef.current) {
+      prev.removeEventListener('loadedmetadata', metaHandlerRef.current);
+      metaHandlerRef.current = null;
+    }
+    clearElement(prev);
+    setDuration(next.duration || 0);
+
+    next
+      .play()
+      .then(() => updateMediaSession(track.title, track.show, next))
+      .catch(() => {
+        // The browser refused to start the second element (autoplay policy,
+        // e.g. iOS when it wasn't unlocked). Fall back to the single-element
+        // path on the element that is allowed to play.
+        if (indexRef.current !== index) return;
+        activeRef.current = 1 - activeRef.current;
+        clearElement(next);
+        loadOnActive(track);
+      });
+  }, [loadOnActive]);
+
+  // Load and play the track at `index` in the current queue.
+  const startTrack = useCallback((index: number) => {
+    const track = playlistRef.current[index];
+    if (!track || !getActive()) return;
+
+    publishTrack(index, track);
+
+    const ready = standbyReadyRef.current;
+    if (ready && ready.index === index && ready.url === track.url) {
+      swapToStandby(index, track);
+    } else {
+      loadOnActive(track);
+    }
+  }, [publishTrack, swapToStandby, loadOnActive]);
+
   const playTracks = useCallback((tracks: Track[], startIndex = 0) => {
     queueTokenRef.current += 1;
     errorStreakRef.current = 0;
     playlistRef.current = tracks;
     setPlaylistState(tracks);
+
+    // New queue: whatever the standby had buffered is for the old one.
+    standbyReadyRef.current = null;
+    clearElement(getStandby());
+
+    // We're inside a user gesture: unlock the standby element for later
+    // hand-offs (browsers only let elements that were played from a tap play
+    // again without one).
+    if (!unlockedRef.current) {
+      unlockedRef.current = true;
+      const standby = getStandby();
+      if (standby) {
+        // play() then pause() straight away: the play() call is what counts as
+        // the user-initiated start, and the silent clip never actually runs
+        // (letting it play out raced with starting the real track).
+        standby.src = SILENT_WAV;
+        standby.play().catch(() => {});
+        standby.pause();
+      }
+    }
+
     startTrack(startIndex);
     return queueTokenRef.current;
   }, [startTrack]);
@@ -158,7 +261,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     setPlaylistState(playlistRef.current);
     // If the queue had already played through to its end while we were still
     // loading the next show, pick up where it left off.
-    if (audioRef.current?.ended && indexRef.current === prevLength - 1) {
+    if (getActive()?.ended && indexRef.current === prevLength - 1) {
       startTrack(prevLength);
     }
   }, [startTrack]);
@@ -169,7 +272,7 @@ export function AudioProvider({ children }: { children: ReactNode }) {
   }, [startTrack]);
 
   const skipPrevious = useCallback(() => {
-    const audio = audioRef.current;
+    const audio = getActive();
     if (audio && audio.currentTime > 3) {
       audio.currentTime = 0;
       return;
@@ -178,20 +281,17 @@ export function AudioProvider({ children }: { children: ReactNode }) {
     else if (audio) audio.currentTime = 0;
   }, [startTrack]);
 
-  // Create the audio element and wire its events (client only).
+  // Create the audio elements and wire their events (client only).
   useEffect(() => {
-    const audio = new Audio();
-    audio.volume = 0.8;
-    audio.crossOrigin = 'anonymous';
-    audioRef.current = audio;
-
-    const handlePlay = () => setIsPlaying(true);
-    const handlePause = () => setIsPlaying(false);
-    const handlePlaying = () => {
-      errorStreakRef.current = 0;
+    const makeAudio = () => {
+      const audio = new Audio();
+      audio.volume = 0.8;
+      audio.crossOrigin = 'anonymous';
+      return audio;
     };
-    const handleTimeUpdate = () => setCurrentTime(audio.currentTime);
-    const handleLoadedMetadata = () => setDuration(audio.duration);
+    const audios = [makeAudio(), makeAudio()];
+    audiosRef.current = audios;
+    activeRef.current = 0;
 
     const advance = () => {
       const next = indexRef.current + 1;
@@ -210,25 +310,36 @@ export function AudioProvider({ children }: { children: ReactNode }) {
       advance();
     };
 
-    audio.addEventListener('play', handlePlay);
-    audio.addEventListener('pause', handlePause);
-    audio.addEventListener('playing', handlePlaying);
-    audio.addEventListener('timeupdate', handleTimeUpdate);
-    audio.addEventListener('loadedmetadata', handleLoadedMetadata);
-    audio.addEventListener('ended', advance);
-    audio.addEventListener('error', handleError);
+    const cleanups = audios.map((audio) => {
+      // Only the active element drives the UI; standby events are ignored.
+      const only = (fn: () => void) => () => {
+        if (audio === audiosRef.current[activeRef.current]) fn();
+      };
+      const handlers: Record<string, () => void> = {
+        play: only(() => setIsPlaying(true)),
+        pause: only(() => setIsPlaying(false)),
+        playing: only(() => {
+          errorStreakRef.current = 0;
+        }),
+        timeupdate: only(() => {
+          setCurrentTime(audio.currentTime);
+          if (isFinite(audio.duration) && audio.duration - audio.currentTime < PRELOAD_LEAD_SECS) {
+            preloadNext();
+          }
+        }),
+        loadedmetadata: only(() => setDuration(audio.duration)),
+        ended: only(advance),
+        error: only(handleError),
+      };
+      Object.entries(handlers).forEach(([evt, fn]) => audio.addEventListener(evt, fn));
+      return () => {
+        audio.pause();
+        Object.entries(handlers).forEach(([evt, fn]) => audio.removeEventListener(evt, fn));
+      };
+    });
 
-    return () => {
-      audio.pause();
-      audio.removeEventListener('play', handlePlay);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('playing', handlePlaying);
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
-      audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
-      audio.removeEventListener('ended', advance);
-      audio.removeEventListener('error', handleError);
-    };
-  }, [startTrack]);
+    return () => cleanups.forEach((c) => c());
+  }, [startTrack, preloadNext]);
 
   // Lock-screen / CarPlay transport controls
   useEffect(() => {
