@@ -134,6 +134,7 @@ export function TodayPage() {
         </p>
         {!loading && groups.length > 0 && (
           <div className="mt-dt-4">
+            <div className="flex flex-wrap items-center gap-dt-3">
             <button
               onClick={handlePlayDay}
               disabled={playState === "loading"}
@@ -151,7 +152,7 @@ export function TodayPage() {
             <div
               role="radiogroup"
               aria-label="Play order"
-              className="inline-flex mt-dt-3 rounded-dt-lg border border-dt overflow-hidden text-xs"
+              className="inline-flex rounded-dt-lg border border-dt overflow-hidden text-xs"
               style={{ borderColor: "rgba(255,255,255,0.15)" }}
             >
               {PLAY_ORDERS.map((o) => (
@@ -169,6 +170,7 @@ export function TodayPage() {
                   {o.label}
                 </button>
               ))}
+            </div>
             </div>
             <p className="text-dt-text-subtle text-xs mt-dt-2">
               {playState === "error"
