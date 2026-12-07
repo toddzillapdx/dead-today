@@ -22,7 +22,7 @@ export function ExpandedPlayer({ onCollapse, showDate, showVenue, showCity }: Ex
   const progress = duration > 0 ? (currentTime / duration) * 100 : 0;
 
   return (
-    <div className="fixed inset-0 bg-dt-black bg-opacity-95 z-50 flex flex-col items-center justify-center p-6">
+    <div className="fixed inset-0 bg-dt-black z-50 overflow-y-auto flex flex-col items-center justify-center p-6">
       {/* Close Button */}
       <button
         onClick={onCollapse}
@@ -75,7 +75,7 @@ export function ExpandedPlayer({ onCollapse, showDate, showVenue, showCity }: Ex
       </div>
 
       {/* Controls */}
-      <div className="flex items-center gap-8">
+      <div className="flex items-center justify-center gap-8">
         {/* Previous */}
         <button
           onClick={skipPrevious}
@@ -117,8 +117,10 @@ export function ExpandedPlayer({ onCollapse, showDate, showVenue, showCity }: Ex
           </svg>
         </button>
 
-        {/* Volume Control */}
-        <div className="flex items-center gap-3">
+      </div>
+
+      {/* Volume Control (own row so the transport buttons stay on screen) */}
+      <div className="flex items-center gap-3 mt-8">
           <svg className="w-5 h-5 text-dt-bone" fill="currentColor" viewBox="0 0 24 24">
             <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.26 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
           </svg>
@@ -132,7 +134,6 @@ export function ExpandedPlayer({ onCollapse, showDate, showVenue, showCity }: Ex
             className="w-24 h-1 bg-dt-text-subtle rounded-full appearance-none cursor-pointer accent-dt-red"
             aria-label="Volume"
           />
-        </div>
       </div>
     </div>
   );
